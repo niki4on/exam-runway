@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Exam Runway: a study plan from your exam date</title>
+<style>
+:root{--bg:#f6f7f9;--ink:#1c2430;--mut:#5b6675;--acc:#1f6feb;--ok:#1a7f37;--warn:#b35900;--card:#fff;--line:#dde2ea}
+*{box-sizing:border-box}body{margin:0;font:16px/1.45 system-ui,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--ink)}
+header{padding:20px 16px 8px;max-width:980px;margin:auto}h1{margin:0;font-size:26px}p.sub{margin:4px 0 0;color:var(--mut)}
+main{max-width:980px;margin:auto;padding:8px 16px 40px;display:grid;grid-template-columns:320px 1fr;gap:16px}
+@media(max-width:800px){main{grid-template-columns:1fr}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px}
+label{display:block;font-weight:600;margin:10px 0 4px;font-size:14px}
+input,textarea{width:100%;padding:8px;border:1px solid var(--line);border-radius:6px;font:inherit}
+textarea{min-height:150px}.row{display:flex;gap:8px}.row>*{flex:1}
+button{background:var(--acc);color:#fff;border:0;border-radius:6px;padding:9px 14px;font:inherit;cursor:pointer;margin-top:12px}
+button.sec{background:#fff;color:var(--acc);border:1px solid var(--acc)}
+.day{border-top:1px solid var(--line);padding:8px 0}.day:first-child{border-top:0}
+.day h3{margin:0 0 4px;font-size:15px;display:flex;justify-content:space-between}
+.day h3 span{color:var(--mut);font-weight:400}.s{display:flex;gap:8px;align-items:center;padding:3px 0}
+.s input{width:auto}.k{font-size:12px;border-radius:10px;padding:1px 8px;background:#eaf1fe;color:#1b4fb5}
+.k.review{background:#e8f6ec;color:var(--ok)}.k.final{background:#fff1e0;color:var(--warn)}
+.done .t{text-decoration:line-through;color:var(--mut)}.msg{color:var(--warn);font-weight:600;margin:6px 0}
+.bar{height:8px;background:#e6eaf0;border-radius:4px;overflow:hidden}.bar i{display:block;height:100%;background:var(--ok);width:0}
+.today h3{color:var(--acc)}footer{max-width:980px;margin:auto;padding:0 16px 30px;color:var(--mut);font-size:13px}
+@media print{form,.noprint,header p{display:none}main{display:block}}
+</style></head><body>
+<header><h1>Exam Runway</h1><p class="sub">Enter your exam date and topics. Get a day-by-day plan with spaced reviews. Everything stays in your browser.</p></header>
+<main>
+<form class="card noprint" id="f" onsubmit="return false">
+<label for="name">Exam name</label><input id="name" value="Biology exam">
+<div class="row"><div><label for="exam">Exam date</label><input id="exam" type="date"></div>
+<div><label for="mins">Minutes per day</label><input id="mins" type="number" min="15" max="480" step="15" value="60"></div></div>
+<label for="dpw">Study days per week</label><input id="dpw" type="number" min="1" max="7" value="5">
+<label for="topics">Topics (one per line, add "| 2h" for the hours you need)</label>
+<textarea id="topics">Cell structure | 1.5h
+Genetics | 2h
+Evolution | 1h
+Ecology | 1h
+Human body systems | 2h</textarea>
+<button id="go">Make my plan</button> <button class="sec" id="ics" type="button">Download calendar (.ics)</button> <button class="sec" id="prt" type="button">Print</button>
+</form>
+<section class="card" id="out" aria-live="polite"><p>Your plan appears here.</p></section>
+</main>
+<footer>No account, no server, no tracking. The plan and your ticks are saved only in this browser (localStorage). Reviews are placed 1, 3 and 7 days after you first study a topic, the usual spaced-repetition gaps.</footer>
+<script src="plan.js"></script>
+<script>
+(function(){
+var $=function(i){return document.getElementById(i)};
+var KEY='examrunway.v1', state=JSON.parse(localStorage.getItem(KEY)||'{}'), plan=null;
+function iso(d){return d.toISOString().slice(0,10)}
+var q=new URLSearchParams(location.search);
+var def=new Date(Date.now()+21*864e5);$('exam').value=q.get('exam')||iso(def);
+if(state.form){['name','exam','mins','dpw','topics'].forEach(function(k){if(state.form[k]!=null&&!q.get('exam'))$(k).value=state.form[k]})}
+function today(){return q.get('today')||iso(new Date())}
+function esc(s){return s.replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
+function render(){
+  var out=$('out');
+  var topics=ExamRunway.parseTopics($('topics').value);
+  plan=ExamRunway.buildPlan({today:today(),exam:$('exam').value,topics:topics,daysPerWeek:+$('dpw').value,minutesPerDay:+$('mins').value});
+  if(plan.error){out.innerHTML='<p class="msg">'+esc(plan.error)+'</p>';return}
+  state.form={name:$('name').value,exam:$('exam').value,mins:$('mins').value,dpw:$('dpw').value,topics:$('topics').value};
+  state.done=state.done||{};
+  var total=0,done=0,h='';
+  if(plan.overloaded)h+='<p class="msg">This is more than fits at '+plan.budget+' min a day. Add study minutes or days, or cut topics.</p>';
+  plan.days.forEach(function(d){
+    h+='<div class="day'+(d.date===today()?' today':'')+'"><h3>'+d.date+(d.date===today()?' (today)':'')+'<span>'+d.minutes+' min</span></h3>';
+    d.sessions.forEach(function(s,i){
+      var id=d.date+'|'+s.topic+'|'+s.kind,c=state.done[id];total++;if(c)done++;
+      var kc=s.kind.indexOf('review')===0?'review':s.kind==='final check'?'final':'';
+      h+='<label class="s'+(c?' done':'')+'"><input type="checkbox" data-id="'+esc(id)+'"'+(c?' checked':'')+'><span class="t">'+esc(s.topic)+'</span><span class="k '+kc+'">'+s.kind+'</span><span>'+s.minutes+' min</span></label>';
+    });
+    h+='</div>';
+  });
+  out.innerHTML='<div class="bar" role="progressbar" aria-valuenow="'+done+'" aria-valuemax="'+total+'"><i style="width:'+(total?done/total*100:0)+'%"></i></div><p>'+done+' of '+total+' sessions done. Exam on '+$('exam').value+'.</p>'+h;
+  localStorage.setItem(KEY,JSON.stringify(state));
+}
+$('go').onclick=render;
+$('out').addEventListener('change',function(e){var id=e.target.getAttribute('data-id');if(!id)return;state.done[id]=e.target.checked;render()});
+$('ics').onclick=function(){if(!plan||plan.error)render();if(plan.error)return;
+  var b=new Blob([ExamRunway.toICS(plan,$('name').value||'Exam')],{type:'text/calendar'});
+  var a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='exam-runway.ics';a.click()};
+$('prt').onclick=function(){window.print()};
+render();
+})();
+</script></body></html>
